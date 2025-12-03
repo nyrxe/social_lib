@@ -1,0 +1,178 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums
+enum ContentType {
+  MOVIE
+  BOOK
+}
+
+enum LibraryStatus {
+  WATCHED
+  TO_WATCH
+  READ
+  TO_READ
+}
+
+enum ActivityType {
+  RATING
+  REVIEW
+}
+
+// User model
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  avatarUrl    String?
+  bio          String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  libraryItems UserLibraryItem[]
+  ratings      Rating[]
+  reviews      Review[]
+  following    Follow[]          @relation("UserFollows")
+  followers    Follow[]          @relation("UserFollowedBy")
+  activities   Activity[]
+
+  @@index([email])
+  @@index([username])
+  @@map("users")
+}
+
+// Content model (Movies and Books)
+model Content {
+  id         String      @id @default(cuid())
+  type       ContentType
+  externalId String // ID from TMDb, Google Books, or Open Library
+  title      String
+  year       Int?
+  posterUrl  String?
+  overview   String? // description/summary
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  // Relations
+  libraryItems UserLibraryItem[]
+  ratings      Rating[]
+  reviews      Review[]
+  activities   Activity[]
+
+  @@unique([type, externalId])
+  @@index([type])
+  @@index([externalId])
+  @@map("contents")
+}
+
+// User Library (watched/to watch/read/to read)
+model UserLibraryItem {
+  id        String        @id @default(cuid())
+  userId    String
+  contentId String
+  status    LibraryStatus
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentId])
+  @@index([userId])
+  @@index([contentId])
+  @@index([status])
+  @@map("user_library_items")
+}
+
+// Ratings (1-10 scale)
+model Rating {
+  id        String   @id @default(cuid())
+  userId    String
+  contentId String
+  score     Int // 1-10; we'll validate in code
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentId])
+  @@index([userId])
+  @@index([contentId])
+  @@index([score])
+  @@map("ratings")
+}
+
+// Reviews (text reviews)
+model Review {
+  id        String   @id @default(cuid())
+  userId    String
+  contentId String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentId])
+  @@index([userId])
+  @@index([contentId])
+  @@index([createdAt])
+  @@map("reviews")
+}
+
+// Follow relationships
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String // the user who follows
+  followingId String // the user being followed
+  createdAt   DateTime @default(now())
+
+  // Relations
+  follower  User @relation("UserFollows", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("UserFollowedBy", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+// Activity model for social feed
+model Activity {
+  id        String       @id @default(cuid())
+  type      ActivityType
+  userId    String // actor
+  contentId String
+  ratingId  String? // optional, used when type = RATING (foreign key to Rating.id)
+  reviewId  String? // optional, used when type = REVIEW (foreign key to Review.id)
+  createdAt DateTime     @default(now())
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  // Note: ratingId and reviewId are foreign keys without Prisma relations
+  // We'll query Rating/Review separately when needed
+
+  @@unique([ratingId])
+  @@unique([reviewId])
+  @@index([userId])
+  @@index([contentId])
+  @@index([createdAt])
+  @@map("activities")
+}
